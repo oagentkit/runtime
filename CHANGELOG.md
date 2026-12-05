@@ -2,6 +2,92 @@
 
 > 本文件由 `matrix-tools/scripts/gen_changelogs.py` 从 git 历史生成，按 tag 切段、取每段内的 conventional commit 渲染。
 
+## [v0.14.1] — 2026-12-05
+
+### 新增(api-lifecycle)：接入定级清单（7 包，判据同源 ADR-002）
+
+- api-lifecycle.yaml：7 包全部 Experimental、since v0.14.0，reason 逐包实质内容
+- 包注释注入「// 生命周期: Experimental」标记（恰好一处/包，追加在既有包注释块末，紧贴 package）
+- 验证：matrix-tools verify_api_lifecycle --repo 红 0；go build/vet 全绿
+Refs oagentkit/matrix-tools#256
+
+- 构建：依赖地板对齐——pkg → v0.61.4
+- 构建：依赖地板对齐——pkg → v0.61.3
+- 构建：依赖地板对齐——pkg → v0.61.2
+- 构建：依赖地板对齐——pkg → v0.61.2
+
+* build: 解决 go.mod 地板冲突（rebase 时同 module 两行版本取高者）
+* build: 解决 go.sum 冲突（rebase 时同 module 两版本取高者）
+
+- 构建：依赖地板对齐——pkg v0.60.0 → v0.61.1
+
+* chore: 重跑 CI（go mod download 网络抖动，本地 tidy 干净）
+* style: gofmt 修 import 顺序（hookx/hookx.go——本仓既有未格式化，与地板变更无关）
+
+
+- 杂务(deps)：依赖地板追到最新——github.com/oekit/pkg v0.69.0
+
+| 依赖 | 现地板 | 抬到 |
+|---|---|---|
+| `github.com/oekit/pkg` | `v0.68.2` | `v0.69.0` |
+## 为什么
+矩阵的**发版时刻地板时效**门禁（`verify_tag_floor --ref HEAD`）要求：各仓 HEAD
+（= 下次发版会发出去的内容）的依赖地板，相对那一刻的依赖最新版本，不能已落后。
+oekit 基座与矩阵模块都在高频发版 ⇒ 地板是**跑步机**，落后一格就会判红。
+## 兼容性实测
+本工具在提交前跑完 `go build` / `go vet` / `go test -race -count=1 ./...`（全绿才提交）
+与 `go mod tidy -diff`（无漂移）⇒ 改动**只影响依赖版本**，零行为差异。
+只改 `go.mod` / `go.sum` ⇒ 不需要 CHANGELOG 条目（版本段由下次发版的 `prewrite` 生成）。
+
+- 杂务(deps)：依赖地板追到最新——github.com/oekit/concurrency v0.43.0
+
+| 依赖 | 现地板 | 抬到 |
+|---|---|---|
+| `github.com/oekit/concurrency` | `v0.40.0` | `v0.43.0` |
+| `github.com/oekit/pkg` | `v0.61.5` | `v0.68.2` |
+## 为什么
+矩阵的**发版时刻地板时效**门禁（`verify_tag_floor --ref HEAD`）要求：各仓 HEAD
+（= 下次发版会发出去的内容）的依赖地板，相对那一刻的依赖最新版本，不能已落后。
+oekit 基座与矩阵模块都在高频发版 ⇒ 地板是**跑步机**，落后一格就会判红。
+## 兼容性实测
+本工具在提交前跑完 `go build` / `go vet` / `go test -race -count=1 ./...`（全绿才提交）
+与 `go mod tidy -diff`（无漂移）⇒ 改动**只影响依赖版本**，零行为差异。
+只改 `go.mod` / `go.sum` ⇒ 不需要 CHANGELOG 条目（版本段由下次发版的 `prewrite` 生成）。
+
+- 杂务(deps)：依赖地板追到最新——github.com/oekit/concurrency v0.42.0
+
+| 依赖 | 现地板 | 抬到 |
+|---|---|---|
+| `github.com/oekit/concurrency` | `v0.40.0` | `v0.42.0` |
+| `github.com/oekit/pkg` | `v0.61.5` | `v0.65.0` |
+## 为什么
+矩阵的**发版时刻地板时效**门禁（`verify_tag_floor --ref HEAD`）要求：各仓 HEAD
+（= 下次发版会发出去的内容）的依赖地板，相对那一刻的依赖最新版本，不能已落后。
+oekit 基座与矩阵模块都在高频发版 ⇒ 地板是**跑步机**，落后一格就会判红。
+## 兼容性实测
+本工具在提交前跑完 `go build` / `go vet` / `go test -race -count=1 ./...`（全绿才提交）
+与 `go mod tidy -diff`（无漂移）⇒ 改动**只影响依赖版本**，零行为差异。
+只改 `go.mod` / `go.sum` ⇒ 不需要 CHANGELOG 条目（版本段由下次发版的 `prewrite` 生成）。
+
+- 杂务(deps)：依赖地板追到最新——github.com/oekit/pkg v0.61.5
+
+chore(deps): 依赖地板追到最新（github.com/oekit/pkg v0.61.5）。
+
+
+- 文档(progress)：反向分叉 backlink（kernel#506 裁决结案）
+
+* docs(progress): 包头反向分叉声明——下游 kernel/eventbus Hub 有意不跟 close（kernel#506 裁决结案）
+Bus 裸扇出面与 kernel/eventbus/bus 已收敛（同 close 契约）；真正分叉的是
+下游 Hub 的「不 close」（会话键控形态，内核看不见宿主 SSE 循环是否查 ok）。
+补反向 backlink 使分叉双向可对账，声明成文即结案，不收编。
+Fixes oagentkit/goagent-kernel#506
+* docs(hookx): 包头对称分界声明——与 goagent-kernel/hookengine（kernel#508 裁决结案）
+hookx 拥有传输协议/七事件词表/归并语义；hookengine 拥有跨形态判定判据；
+互不 import、fail-closed 缺省相反是刻意的不得对齐；重审触发条件成文。
+Fixes oagentkit/goagent-kernel#508
+* fix(apilifecheck): hookx 包注释空行切断 doc 块（同 kernel#519 形态）
+
+
 ## [v0.14.0] — 2026-11-23
 
 ### 修复：批报 6 单(#122-#127)——截断留痕/帽钳制/订阅收口/状态清扫/ack 形态
