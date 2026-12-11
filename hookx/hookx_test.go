@@ -5,6 +5,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/oekit/pkg/stringx"
 )
 
 // shHook 构造一个经 sh 的测试 hook：吞 stdin 后输出给定 JSON。
@@ -180,5 +182,28 @@ func TestRunEmpty(t *testing.T) {
 	res2 := r2.Run(context.Background(), EventStop, Input{Event: EventStop})
 	if res2.BlockRequested || res2.StopShouldContinue {
 		t.Fatalf("空输出=无意见: %+v", res2)
+	}
+}
+
+// TestNonJSONErrPayloadEqualsStringxTruncEllipsis runtime#162：stdout 非 JSON
+// 时错误文案里附带的片段改指 oekit/pkg/stringx.TruncEllipsis 后，与上游单源
+// **逐字等价**（rune 口径 200 + 省略号）。判据冻结在错误文本上——文案变了就是
+// 行为变了，不能靠"看起来一样"放过。
+func TestNonJSONErrPayloadEqualsStringxTruncEllipsis(t *testing.T) {
+	raw := strings.Repeat("错", 250) + "尾"
+	var errs []error
+	r := &Runner{
+		Hooks:   []Hook{shHook(t, "*", raw)},
+		OnError: func(h Hook, err error) { errs = append(errs, err) },
+	}
+	r.Run(context.Background(), EventPreToolUse, Input{Event: EventPreToolUse})
+	if len(errs) != 1 {
+		t.Fatalf("非 JSON 输出应上报一个错误: %v", errs)
+	}
+	want := stringx.TruncEllipsis(raw, 200)
+	// 断言必须卡住「片段恰好等于 want」——用 Contains(want) 会被更长片段命中
+	// （截断多一个 rune 时 want 仍是子串）⇒ 判据静默失效。锚定全角括号。
+	if !strings.Contains(errs[0].Error(), "（"+want+"）") {
+		t.Fatalf("错误文案片段应与 stringx.TruncEllipsis 逐字一致: %v", errs[0])
 	}
 }

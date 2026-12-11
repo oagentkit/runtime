@@ -5,6 +5,8 @@ import (
 	"testing"
 	"time"
 	"unicode/utf8"
+
+	"github.com/oekit/pkg/stringx"
 )
 
 type fakeClock struct{ t time.Time }
@@ -232,5 +234,52 @@ func TestWithClockNilFallsBackToDefault(t *testing.T) {
 	}
 	if d, ok := s.Flush(); !ok || d.Text != "残尾" || d.Seq != 1 {
 		t.Fatalf("nil 回退缺省后 Flush 应正常落地，得到 ok=%v delta=%+v", ok, d)
+	}
+}
+
+// TestFlushClampEqualsStringxTruncBytes runtime#162：Flush 的字节额度截断改指
+// oekit/pkg/stringx.TruncBytes 后，与上游单源**逐字等价**（判据冻结：字节预算
+// + 切点回退到 rune 起点；额度容不下首个 rune 时静默停发）。
+// 这条用例是「行为不变」的判据本体——不钉住它，改指就等于换了行为。
+func TestFlushClampEqualsStringxTruncBytes(t *testing.T) {
+	cases := []struct {
+		name    string
+		text    string
+		capByte int
+	}{
+		{"未超帽原样发布", "abcdef", 16},
+		{"切点正好在界上", "abcdef", 6},
+		{"切点落串中", "abcdef", 5},
+		{"切点切进多字节字符", "中文测试", 5},
+		{"首个 rune 就超额", "中", 1},
+		{"非法 UTF-8 续字节", "ab\xffcd", 3},
+		{"空文本", "", 4},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			want, truncated := stringx.TruncBytes(tc.text, tc.capByte)
+			// 缓冲窗拉到 1MB、时间窗拉到 1h ⇒ Offer 只缓冲不发布，截断只在 Flush 发生
+			s := NewStream(time.Hour, 1<<20, tc.capByte)
+			if _, ok := s.Offer(tc.text); ok {
+				t.Fatal("缓冲窗未达、时间窗未到，不应发布")
+			}
+			d, ok := s.Flush()
+			if want == "" {
+				// 额度容不下首个 rune ⇒ 静默停发（与改指前同款）
+				if ok {
+					t.Fatalf("额度容不下首个 rune，应静默停发，得到 ok=true text=%q", d.Text)
+				}
+				return
+			}
+			if !ok {
+				t.Fatalf("应发布残尾，得到 ok=false")
+			}
+			if d.Text != want {
+				t.Fatalf("截断结果与 stringx.TruncBytes 不一致：got=%q want=%q", d.Text, want)
+			}
+			if !truncated && d.Text != tc.text {
+				t.Fatalf("未发生截断时应原样发布：got=%q", d.Text)
+			}
+		})
 	}
 }

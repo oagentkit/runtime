@@ -58,6 +58,7 @@ import (
 
 	"github.com/oekit/pkg/cache"
 	pkgprocx "github.com/oekit/pkg/procx"
+	"github.com/oekit/pkg/stringx"
 )
 
 // DefaultTimeout 单 hook 执行预算（对标 ZCode 60s）。
@@ -65,6 +66,9 @@ const DefaultTimeout = 60 * time.Second
 
 // maxStdout hook stdout 采集上限（限容纪律：决策 JSON 不该超过这个量级）。
 const maxStdout = 1 << 20
+
+// maxErrPayloadRunes 解析失败时附在错误文案里的 stdout 片段上限（rune 口径）。
+const maxErrPayloadRunes = 200
 
 // Event 拦截点。
 type Event string
@@ -300,7 +304,7 @@ func runHook(ctx context.Context, h Hook, payload Input) (*Output, error) {
 	}
 	var out Output
 	if err := json.Unmarshal([]byte(raw), &out); err != nil {
-		return nil, fmt.Errorf("hookx: stdout 非 JSON: %v（%s）", err, truncate(raw))
+		return nil, fmt.Errorf("hookx: stdout 非 JSON: %v（%s）", err, stringx.TruncEllipsis(raw, maxErrPayloadRunes))
 	}
 	if out.HookSpecificOutput != nil && out.HookSpecificOutput.HookEventName != payload.Event {
 		return nil, fmt.Errorf("hookx: hook 返回了错误的事件名 %q（期望 %q）",
@@ -492,13 +496,4 @@ func firstNonEmpty(vals ...string) string {
 		}
 	}
 	return ""
-}
-
-func truncate(s string) string {
-	const cap = 200
-	r := []rune(s)
-	if len(r) <= cap {
-		return s
-	}
-	return string(r[:cap]) + "…"
 }
