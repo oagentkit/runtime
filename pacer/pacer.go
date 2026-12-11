@@ -11,7 +11,8 @@ package pacer
 
 import (
 	"time"
-	"unicode/utf8"
+
+	"github.com/oekit/pkg/stringx"
 )
 
 const (
@@ -123,7 +124,7 @@ func (s *Stream) Flush() (Delta, bool) {
 	}
 	text := s.text
 	if remaining := s.capBytes - s.published; len(text) > remaining {
-		text = clampRunes(text, remaining)
+		text, _ = stringx.TruncBytes(text, remaining)
 		if text == "" {
 			// 剩余额度容不下首个 rune：帽已实质到顶，清缓冲并按超帽停发，
 			// 避免迟到的分片在 Flush 里滞留（同 Offer 前置判定的内存纪律）。
@@ -136,22 +137,6 @@ func (s *Stream) Flush() (Delta, bool) {
 	s.seq, s.text, s.flushedAt = pub.Seq, "", s.now()
 	s.published += len(pub.Text)
 	return pub, true
-}
-
-// clampRunes 把 s 截到至多 maxBytes 字节，切口回退到 rune 起点（不劈开
-// 多字节字符）。maxBytes<=0 或首 rune 本身就超额度时返回空串。
-func clampRunes(s string, maxBytes int) string {
-	if maxBytes <= 0 {
-		return ""
-	}
-	if len(s) <= maxBytes {
-		return s
-	}
-	cut := maxBytes
-	for cut > 0 && !utf8.RuneStart(s[cut]) {
-		cut--
-	}
-	return s[:cut]
 }
 
 // Absorb 权威快照到达：增量缓冲作废并收口（消费方以权威整段替换增量累积）。
