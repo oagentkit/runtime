@@ -1,4 +1,4 @@
-github.com/oekit/concurrency v0.45.0 h1:/IDHhvsAZ733MBhfr7pqg+tb7duZzgGjfY61DijRZ0k=
-github.com/oekit/concurrency v0.45.0/go.mod h1:wx3eZcA0a0vvgnk+SRN5P8QbYsQiG56exl3vHaHRWlM=
-github.com/oekit/pkg v0.76.0 h1:t7LGZRz7WKg+MKlMDNA3gVBujJGNeDceYjTb4VYxFVA=
-github.com/oekit/pkg v0.76.0/go.mod h1:Cr6sJpBX2a0gAIgLa32+NY69h/UZtuN6L1ZdXtP9upo=
+github.com/oekit/concurrency v0.46.0 h1:er8udryujB09lAr4CxEpjFHy2TNq69Xp97AbDrY0tyo=
+github.com/oekit/concurrency v0.46.0/go.mod h1:zmNhCUz58XOxerX+LD3JVCezmZ7m3cI1fNnEZ+4B2Hg=
+github.com/oekit/pkg v0.78.0 h1:E+Cq/IpjQ8RR4RItAi+KijSrm/9DAA5+deaqCv/4q58=
+github.com/oekit/pkg v0.78.0/go.mod h1:Cr6sJpBX2a0gAIgLa32+NY69h/UZtuN6L1ZdXtP9upo=
