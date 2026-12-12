@@ -35,6 +35,7 @@ oekit 基座与矩阵模块都在高频发版 ⇒ 地板是**跑步机**，落�
 只改 `go.mod` / `go.sum` ⇒ 不需要 CHANGELOG 条目（版本段由下次发版的 `prewrite` 生成）。
 无站点生成物（该仓不需要）
 
+
 ## [v0.14.2] — 2026-12-11
 
 ### 重构(runtime)：pacer/hookx 文本截断改指 oekit/pkg/stringx 单源（#162）
