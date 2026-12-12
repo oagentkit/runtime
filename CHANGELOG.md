@@ -11,6 +11,11 @@
 - 用例整体随迁（kernel 判据面冻结，零语义变更）：窗口合并/seq 单调/权威吸收/总量帽/收口全残尾/0 基 iteration 不丢残尾/跨分片标签边界
 - api-lifecycle 登记 delta（Experimental since v0.15.0）；AGENTS/README 口径同步
 
+- 构建：依赖地板对齐——github.com/oekit/concurrency v0.49.0 → v0.50.0
+
+跑步机纪律:concurrency v0.50.0(fairness)刚发布,verify_tag_floor 要求
+打 tag 时刻的地板=当时最新。为 v0.15.0 发版铺路。
+
 - 构建：依赖地板对齐——github.com/oekit/pkg v0.79.0 → v0.82.0
 
 跑步机纪律:pkg v0.82.0(slicex Order/TopK)已发布,verify_tag_floor 要求
