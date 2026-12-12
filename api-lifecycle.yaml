@@ -7,6 +7,10 @@ packages:
     level: Experimental
     since: v0.14.0
     reason: "流式增量节流器（token 分片攒够窗口再发）；未过一个 minor 无 breaking 窗口（api-compat.md 晋级条件一），初值如实记为不承诺兼容"
+  - pkg: delta
+    level: Experimental
+    since: v0.15.0
+    reason: "(kind,iteration) 键控增量节流 + 跨分片 <think> 标签分流（pacer 同族键控层）——自 goagent-kernel 上抛（runtime#170 / kernel#660）；kernel 侧 Stable since v0.33.0、判据面冻结，本仓初值如实记 Experimental，晋级按 api-compat 惯例走"
   - pkg: progress
     level: Experimental
     since: v0.14.0
