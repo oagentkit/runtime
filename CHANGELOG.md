@@ -2,6 +2,21 @@
 
 > 本文件由 `matrix-tools/scripts/gen_changelogs.py` 从 git 历史生成，按 tag 切段、取每段内的 conventional commit 渲染。
 
+## [v0.15.0] — 2026-12-13
+
+### 新增(delta)：新增 (kind,iteration) 键控增量节流 + 跨分片标签分流（收编 goagent-kernel#660，runtime#170）
+
+- delta.Pacer：按 (kind, iteration) 键控的 pacer 键控层——惰性建流/时钟可注入/权威快照 Absorb/收口扫序确定性（轮升序 × reasoning→text→其余按名，开放词表不硬编码）
+- delta.Splitter：跨分片 <think> 标签分流——尾随可能长成标签即扣住，扣住上界 = 标签长-1
+- 用例整体随迁（kernel 判据面冻结，零语义变更）：窗口合并/seq 单调/权威吸收/总量帽/收口全残尾/0 基 iteration 不丢残尾/跨分片标签边界
+- api-lifecycle 登记 delta（Experimental since v0.15.0）；AGENTS/README 口径同步
+
+- 构建：依赖地板对齐——github.com/oekit/pkg v0.79.0 → v0.82.0
+
+跑步机纪律:pkg v0.82.0(slicex Order/TopK)已发布,verify_tag_floor 要求
+打 tag 时刻的地板=当时最新。concurrency v0.49.0 已是最新不动。
+
+
 ## [v0.14.3] — 2026-12-12
 
 - 杂务(deps)：依赖地板追到最新——github.com/oekit/concurrency v0.49.0
