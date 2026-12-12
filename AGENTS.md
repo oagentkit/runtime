@@ -1,6 +1,6 @@
 # AGENTS.md — oagentkit/runtime
 
-> Agent 进程运行时——LLM token 流式节控/泛型事件总线/子进程最小环境/运行时热插拔/生命周期钩子
+> Agent 进程运行时——LLM token 流式节控/键控增量节流+标签分流/泛型事件总线/子进程最小环境/运行时热插拔/生命周期钩子
 > module：`github.com/oagentkit/runtime` · org：[oagentkit = Open Agent Kit](https://github.com/oagentkit)
 > 矩阵分层：**tier 0**（基础层，零仓内依赖或仅依赖同仓包）
 
@@ -8,6 +8,7 @@
 
 ```
 `pacer/`
+`delta/`
 `progress/`
 `procx/`
 `hotplug/`

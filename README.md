@@ -1,6 +1,6 @@
 # runtime
 
-Agent 进程运行时——LLM token 流式节控/泛型事件总线/子进程最小环境/运行时热插拔/生命周期钩子 —— oagentkit 模块矩阵 **tier 0**（基础层，零仓内依赖或仅依赖同仓包）。
+Agent 进程运行时——LLM token 流式节控/键控增量节流+标签分流/泛型事件总线/子进程最小环境/运行时热插拔/生命周期钩子 —— oagentkit 模块矩阵 **tier 0**（基础层，零仓内依赖或仅依赖同仓包）。
 
 ```
 go get github.com/oagentkit/runtime
@@ -9,6 +9,7 @@ go get github.com/oagentkit/runtime
 | 包 | 职责 |
 |---|---|
 | `pacer` | 流式增量节流器：LLM token 分片攒够窗口再发，避免逐条发布洪泛事件通道 |
+| `delta` | (kind, iteration) 键控增量节流（惰性建流/权威快照优先/确定性收口扫序）+ 跨分片 `<think>` 标签分流（安全发射窗口）；pacer 同族键控层，自 goagent-kernel#660 收编（runtime#170） |
 | `progress` | 泛型事件总线 `Bus[T]`（发布订阅 + 慢消费者丢弃计数） |
 | `procx` | 子进程最小环境构造 `ChildEnv` + 执行封装，供 spawn 外部进程的包共用 |
 | `hotplug` | 运行时插拔与原子热替换：`Plugboard` 启停视图 + `Holder[T]` 快照持有点 |
