@@ -2,6 +2,6 @@ module github.com/oagentkit/runtime
 
 go 1.26.0
 
-require github.com/oekit/concurrency v0.54.0
+require github.com/oekit/concurrency v0.55.0
 
-require github.com/oekit/pkg v0.87.0
+require github.com/oekit/pkg v0.88.1
