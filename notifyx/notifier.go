@@ -62,12 +62,29 @@ func WithNotifyTimeout(d time.Duration) NotifierOption {
 	return func(n *Notifier) { n.timeout = d }
 }
 
+// 重试退避缺省档（NewNotifier / WithNotifyRetry / backoff 安全归一同一单源）。
+const (
+	defaultNotifyBaseDelay = 500 * time.Millisecond
+	defaultNotifyMaxDelay  = 30 * time.Second
+)
+
 // WithNotifyRetry 重试参数：maxAttempts 总尝试次数（含首次，<1 视作 1）、
-// baseDelay/maxDelay 指数退避边界（缺省 500ms/30s）。
+// baseDelay/maxDelay 指数退避边界（缺省 500ms/30s）。非法退避按缺省安全
+// 归一（runtime#188）：baseDelay<=0 → 500ms，maxDelay<=0 → 30s，
+// maxDelay < baseDelay 钳到 baseDelay——负/零值不得变成负 sleep 紧循环。
 func WithNotifyRetry(maxAttempts int, baseDelay, maxDelay time.Duration) NotifierOption {
 	return func(n *Notifier) {
 		if maxAttempts < 1 {
 			maxAttempts = 1
+		}
+		if baseDelay <= 0 {
+			baseDelay = defaultNotifyBaseDelay
+		}
+		if maxDelay <= 0 {
+			maxDelay = defaultNotifyMaxDelay
+		}
+		if maxDelay < baseDelay {
+			maxDelay = baseDelay
 		}
 		n.maxAttempts = maxAttempts
 		n.baseDelay = baseDelay
@@ -98,8 +115,8 @@ func NewNotifier(sink Sink, opts ...NotifierOption) *Notifier {
 		queue:       make(chan Payload, 256),
 		done:        make(chan struct{}),
 		maxAttempts: 3,
-		baseDelay:   500 * time.Millisecond,
-		maxDelay:    30 * time.Second,
+		baseDelay:   defaultNotifyBaseDelay,
+		maxDelay:    defaultNotifyMaxDelay,
 		queueSize:   256,
 		space:       make(chan struct{}, 1),
 		abort:       make(chan struct{}),
@@ -283,12 +300,31 @@ func (n *Notifier) sleep(d time.Duration) bool {
 	}
 }
 
+// backoff 第 attempt 次尝试前的指数退避（attempt>=1；第 1 次基准 base）。
+// 非法入参按缺省安全归一（runtime#188）：base<=0 → 500ms、max<=0 → 30s、
+// max<base → base、attempt<1 → 1；翻倍前先判上限防溢出，结果恒为正、不产生
+// 负 sleep 紧循环。
 func backoff(base, max time.Duration, attempt int) time.Duration {
 	if base <= 0 {
-		base = 500 * time.Millisecond
+		base = defaultNotifyBaseDelay
 	}
-	d := base << (attempt - 1)
-	if d > max || d <= 0 {
+	if max <= 0 {
+		max = defaultNotifyMaxDelay
+	}
+	if max < base {
+		max = base
+	}
+	if attempt < 1 {
+		attempt = 1
+	}
+	d := base
+	for i := 1; i < attempt; i++ {
+		if d > max/2 {
+			return max
+		}
+		d *= 2
+	}
+	if d > max {
 		return max
 	}
 	return d
