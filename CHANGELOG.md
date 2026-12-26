@@ -2,6 +2,367 @@
 
 > 本文件由 `matrix-tools/scripts/gen_changelogs.py` 从 git 历史生成，按 tag 切段、取每段内的 conventional commit 渲染。
 
+## [v0.15.1] — 2026-12-26
+
+### 新增(procx)：RunDetailed/RunResult 结构化截断出口，截断事实不再靠尾缀文案（#92）
+
+cappedBuffer 截断此前唯一出口是 stdout/stderr 尾部追加的 noteTruncated 人读
+文案——tools#94 的 fail-closed 终态守门只能 strings.Contains("（stdout 超过")
++ HasSuffix("已截断）") 双条件尾缀匹配：文案一改即静默失效；CLI 自身输出恰
+以此短语收尾则误判（拿文案当协议）。
+- 新增 RunResult{Stdout, Stderr, ExitCode, StdoutTruncated, StderrTruncated}
+  与 RunDetailed(ctx, req) (RunResult, error)：截断事实从 cappedBuffer.truncated
+  直接透出，所有返回路径（成功/失败/超时/取消/OnLine）结构化可用（runtime#38
+  「任何路径都留痕」的结构化版本）
+- RunResult.Truncated() 汇总方法：只关心「有没有内容被丢」的 fail-closed
+  守门一处判定
+- Run 签名冻结不变，改为 RunDetailed 的解构薄壳（tier0 基座，存量消费方
+  hookx/acpx 不动）；execCLI 为仓内私有，随改返回 RunResult
+- noteTruncated 人读尾巴保留（排障面不回退），降级为非机器契约
+
+### 新增(notifyx)：官方 hook shim——notifyx/hook 归一化映射表+跨进程节流+notifyx-hook 命令行（#36）
+
+notifyx 的 Go 库契约已标准化，但各平台挂点是 stdin-JSON/argv 的 shell
+协议，消费方（octopus script/octopus-notify.sh 实证）被迫在 bash 里二次
+实现三件事：41 行 case 的平台事件→归一事件映射表、poll_ack 的 ack 轮询
+（间隔/超时/approve-deny-done 分派）、按 agent+会话的节流。本提交补上
+挂点侧的官方对称物。
+形态：notifyx/hook 子包（库）+ notifyx/hook/cmd/notifyx-hook（命令行）。
+API 语义单源自 notifyx 已有契约，不发明第二套：
+- Normalize(agent, payload) → notifyx.Payload：映射表是主包 doc.go 那张
+  表的可执行单源，hook_test.go 的用例逐条钉住两边（同测）。事件名大小写/
+  分隔符归形后先查精确表，未命中走「类/failure 类」措辞的兜底规则，仍
+  命中不了显式报错——不猜测归一。cc notification 按提问形态分派
+  input_required/permission_request。session_id/title/message 提取标准
+  字段，agent+raw_event 进 Extras 透传（审计可见）。
+- Throttler：文件时间戳跨进程节流（CLI 每次调用都是新进程，内存态无
+  意义）。键维度 agent+session+event——比实证脚本的 agent+会话收紧一维：
+  permission_request 紧跟 task_complete 不该被前者的窗口吃掉。窗口可配
+  （WithThrottleWindow，缺省 5s），状态文件损坏/不可写 fail-open（宁可
+  重发通知，不可吞「等人工」事件），错误带回调用方观测。
+- ack 轮询不另做实现：CLI 直接组合主包 PollAck + HTTPAckEndpoint，缺省
+  与 PollAck 同款（间隔 2s、连续失败上限 5，均可用 flag 覆盖）。
+- notifyx-hook 退出码契约：0 送达/节流跳过/approve/done，2 输入错误，
+  3 外发失败（重试耗尽，以 Delivered+OnDrop 判定，不误报成功），
+  4 ack 轮询失败/超时，5 deny——bash 侧一行分派。
+用法（zcode hooks 退化为一行）：
+  notifyx-hook --agent zcode \
+      --url https://notify.example/hook \
+      --header "Authorization: Bearer $TOKEN" < payload.json
+  # codex argv 形态 + ack 轮询：
+  notifyx-hook --agent codex --arg --url ... --ack-url ... '{"type":"agent_permission_request",...}'
+安装：go install github.com/oagentkit/runtime/notifyx/hook/cmd/notifyx-hook@latest
+
+### 修复(notifyx)：WithNotifyRetry/backoff 拒绝负零退避紧循环（#188）
+
+WithNotifyRetry 接受负/零 baseDelay/maxDelay，backoff 返回负时长使 sleep
+立即触发形成高频重试风暴。构造期按缺省安全归一（base<=0→500ms，
+max<=0→30s，max<base→base），backoff 同步归一并在翻倍前判上限防溢出。
+补 backoff 边界与归一测试。
+
+### 修复(notifyx)：成功响应读取加上限防爆（#187）
+
+HTTPAckEndpoint 成功路径整包 json.Decoder 解码可被大 JSON 打爆内存，
+现按 64 KiB 上限读取并超限报明确错误；HTTPSink 2xx 改限长排空 64 KiB，
+401/403 路径同限长，无超时 Client 不再被无穷流挂死。补 httptest 回归。
+
+### 修复(procx)：依赖地板守卫去掉已废弃的 runtime.GOROOT 回退，go 工具链仅从 PATH 定位（#83）
+
+- 37bcc7d
+
+### 修复(procx)：机械化依赖地板守卫——go list -deps 钉死只依赖标准库+oekit/concurrency、不 import 本仓其他包，ChildEnv 默认拒绝语义写死文档（#83）
+
+- 7942120
+
+### 修复(notifyx/hook)：WithThrottleDir 空串守卫——缺省装配不再把缺省节流目录覆盖成空串（#84）
+
+- 861faa8
+
+### 修复(procx,hookx)：收编 OnLine 回调 panic / 抢救失败 hook 的已出口决策 / 修正超时误报取消
+
+runtime#70（procx）：OnLine 回调运行在 os/exec 内部拷贝 goroutine 上，
+消费方 panic 顺 Write → io.Copy 打成进程级 fatal，调用方 recover 拦不住。
+guardOnLine 经 async.Runner.RunSafeErr 同步收编（PanicHandler 汇报），
+首个 panic 后本次执行不再回调，stdout 全文照常采集兜底——外部回调缺陷
+降级为丢行回调，不再炸宿主。
+runtime#69（hookx）：runHook 在执行失败时整段丢弃 stdout，hook 打印
+decision:"block" 后才非零退出时决策静默蒸发、缺省 fail-open 放行。
+失败路径经 salvageOutput 与成功路径同口径抢救（契约内 decision /
+continue:false、事件名相符），救回的决策照常归并、执行失败仍经 OnError
+上报；无可抢救时维持原失败语义与 FailClosedEvents 兜底。
+runtime#63（procx）：classifyWait 先查 ctx.Err() 再查本地 deadline，
+调用方恰在本地超时落定后 cancel 会把真实超时误报为 ErrCanceled。改为
+本地 deadline 优先，localDeadlineFired 按 parent deadline 与 cctx
+deadline 的先后区分「本地预算耗尽」与「调用方自身 deadline 传播」，
+后者仍归 ErrCanceled（既有语义）。
+
+### 修复(notifyx)：shim CLI 的输出错误全部显式接收——errcheck 不放过变量 writer 的 Fprintln（#36）
+
+CI 的 errcheck 对 fmt.Fprintln(变量 writer, ...) 不套 os.Stderr 直呼的豁免，统一改为 _, _ = 显式接收（与本仓 io.Copy 的既有写法一致）。
+
+### 重构(pacer)!：导出 Option → StreamOption——AGENTS.md 明禁裸 Option（#110）
+
+仓内其余三包（NotifierOption/PollAckOption/ThrottlerOption）均为 XxxOption，
+pacer 是唯一漏项；裸 Option + WithClock 与 pkg/cache 等 dot-import 场景的
+同名冲突当下即发生（issue 内 probe 实证）。
+BREAKING CHANGE: pacer.Option 改名 StreamOption，WithClock/NewStream 签名
+同步更新。下游用别名一行适配：type Option = pacer.StreamOption。
+
+- 构建：依赖地板对齐——pkg → v0.61.4
+- 构建：依赖地板对齐——pkg → v0.61.3
+- 构建：依赖地板对齐——pkg → v0.61.2
+- 构建：依赖地板对齐——pkg → v0.61.2
+- 构建：依赖地板对齐——pkg v0.60.0 → v0.61.1
+
+- 杂务(deps)：依赖地板追到最新——github.com/oekit/pkg v0.90.0
+
+| 依赖 | 现地板 | 抬到 |
+|---|---|---|
+| `github.com/oekit/pkg` | `v0.89.1` | `v0.90.0` |
+## 为什么
+矩阵的**发版时刻地板时效**门禁（`verify_tag_floor --ref HEAD`）要求：各仓 HEAD
+（= 下次发版会发出去的内容）的依赖地板，相对那一刻的依赖最新版本，不能已落后。
+oekit 基座与矩阵模块都在高频发版 ⇒ 地板是**跑步机**，落后一格就会判红。
+## 兼容性实测
+本工具在提交前跑完 `go build` / `go vet` / `go test -race -count=1 ./...`（全绿才提交）
+与 `go mod tidy -diff`（无漂移）⇒ 改动**只影响依赖版本**，零行为差异。
+只改 `go.mod` / `go.sum` ⇒ 不需要 CHANGELOG **条目**（版本段由发版的 `prewrite` 生成；本仓已有待发版段时，同 PR 会把它重刷到含本次提交——见 PR 正文「待发版段」一节）。
+无站点生成物（该仓不需要）
+
+- 杂务(deps)：依赖地板追到最新——github.com/oekit/concurrency v0.55.0
+
+| 依赖 | 现地板 | 抬到 |
+|---|---|---|
+| `github.com/oekit/concurrency` | `v0.52.0` | `v0.55.0` |
+| `github.com/oekit/pkg` | `v0.85.0` | `v0.89.1` |
+## 为什么
+矩阵的**发版时刻地板时效**门禁（`verify_tag_floor --ref HEAD`）要求：各仓 HEAD
+（= 下次发版会发出去的内容）的依赖地板，相对那一刻的依赖最新版本，不能已落后。
+oekit 基座与矩阵模块都在高频发版 ⇒ 地板是**跑步机**，落后一格就会判红。
+## 兼容性实测
+本工具在提交前跑完 `go build` / `go vet` / `go test -race -count=1 ./...`（全绿才提交）
+与 `go mod tidy -diff`（无漂移）⇒ 改动**只影响依赖版本**，零行为差异。
+只改 `go.mod` / `go.sum` ⇒ 不需要 CHANGELOG **条目**（版本段由发版的 `prewrite` 生成；本仓已有待发版段时，同 PR 会把它重刷到含本次提交——见 PR 正文「待发版段」一节）。
+无站点生成物（该仓不需要）
+
+- 杂务(deps)：依赖地板追到最新——github.com/oekit/pkg v0.89.0
+
+| 依赖 | 现地板 | 抬到 |
+|---|---|---|
+| `github.com/oekit/pkg` | `v0.88.1` | `v0.89.0` |
+## 为什么
+矩阵的**发版时刻地板时效**门禁（`verify_tag_floor --ref HEAD`）要求：各仓 HEAD
+（= 下次发版会发出去的内容）的依赖地板，相对那一刻的依赖最新版本，不能已落后。
+oekit 基座与矩阵模块都在高频发版 ⇒ 地板是**跑步机**，落后一格就会判红。
+## 兼容性实测
+本工具在提交前跑完 `go build` / `go vet` / `go test -race -count=1 ./...`（全绿才提交）
+与 `go mod tidy -diff`（无漂移）⇒ 改动**只影响依赖版本**，零行为差异。
+只改 `go.mod` / `go.sum` ⇒ 不需要 CHANGELOG **条目**（版本段由发版的 `prewrite` 生成；本仓已有待发版段时，同 PR 会把它重刷到含本次提交——见 PR 正文「待发版段」一节）。
+无站点生成物（该仓不需要）
+
+- 杂务(deps)：依赖地板追到最新——github.com/oekit/concurrency v0.55.0
+
+| 依赖 | 现地板 | 抬到 |
+|---|---|---|
+| `github.com/oekit/concurrency` | `v0.54.0` | `v0.55.0` |
+| `github.com/oekit/pkg` | `v0.87.0` | `v0.88.1` |
+## 为什么
+矩阵的**发版时刻地板时效**门禁（`verify_tag_floor --ref HEAD`）要求：各仓 HEAD
+（= 下次发版会发出去的内容）的依赖地板，相对那一刻的依赖最新版本，不能已落后。
+oekit 基座与矩阵模块都在高频发版 ⇒ 地板是**跑步机**，落后一格就会判红。
+## 兼容性实测
+本工具在提交前跑完 `go build` / `go vet` / `go test -race -count=1 ./...`（全绿才提交）
+与 `go mod tidy -diff`（无漂移）⇒ 改动**只影响依赖版本**，零行为差异。
+只改 `go.mod` / `go.sum` ⇒ 不需要 CHANGELOG **条目**（版本段由发版的 `prewrite` 生成；本仓已有待发版段时，同 PR 会把它重刷到含本次提交——见 PR 正文「待发版段」一节）。
+无站点生成物（该仓不需要）
+
+- 杂务(deps)：依赖地板追到最新——github.com/oekit/concurrency v0.54.0
+
+| 依赖 | 现地板 | 抬到 |
+|---|---|---|
+| `github.com/oekit/concurrency` | `v0.52.0` | `v0.54.0` |
+| `github.com/oekit/pkg` | `v0.85.0` | `v0.87.0` |
+## 为什么
+矩阵的**发版时刻地板时效**门禁（`verify_tag_floor --ref HEAD`）要求：各仓 HEAD
+（= 下次发版会发出去的内容）的依赖地板，相对那一刻的依赖最新版本，不能已落后。
+oekit 基座与矩阵模块都在高频发版 ⇒ 地板是**跑步机**，落后一格就会判红。
+## 兼容性实测
+本工具在提交前跑完 `go build` / `go vet` / `go test -race -count=1 ./...`（全绿才提交）
+与 `go mod tidy -diff`（无漂移）⇒ 改动**只影响依赖版本**，零行为差异。
+只改 `go.mod` / `go.sum` ⇒ 不需要 CHANGELOG **条目**（版本段由发版的 `prewrite` 生成；本仓已有待发版段时，同 PR 会把它重刷到含本次提交——见 PR 正文「待发版段」一节）。
+无站点生成物（该仓不需要）
+
+- 杂务(deps)：依赖地板追到最新——github.com/oekit/concurrency v0.52.0
+
+| 依赖 | 现地板 | 抬到 |
+|---|---|---|
+| `github.com/oekit/concurrency` | `v0.51.0` | `v0.52.0` |
+| `github.com/oekit/pkg` | `v0.82.0` | `v0.85.0` |
+## 为什么
+矩阵的**发版时刻地板时效**门禁（`verify_tag_floor --ref HEAD`）要求：各仓 HEAD
+（= 下次发版会发出去的内容）的依赖地板，相对那一刻的依赖最新版本，不能已落后。
+oekit 基座与矩阵模块都在高频发版 ⇒ 地板是**跑步机**，落后一格就会判红。
+## 兼容性实测
+本工具在提交前跑完 `go build` / `go vet` / `go test -race -count=1 ./...`（全绿才提交）
+与 `go mod tidy -diff`（无漂移）⇒ 改动**只影响依赖版本**，零行为差异。
+只改 `go.mod` / `go.sum` ⇒ 不需要 CHANGELOG **条目**（版本段由发版的 `prewrite` 生成；本仓已有待发版段时，同 PR 会把它重刷到含本次提交——见 PR 正文「待发版段」一节）。
+无站点生成物（该仓不需要）
+
+- 杂务(deps)：依赖地板追到最新——github.com/oekit/pkg v0.85.0
+
+| 依赖 | 现地板 | 抬到 |
+|---|---|---|
+| `github.com/oekit/pkg` | `v0.84.0` | `v0.85.0` |
+## 为什么
+矩阵的**发版时刻地板时效**门禁（`verify_tag_floor --ref HEAD`）要求：各仓 HEAD
+（= 下次发版会发出去的内容）的依赖地板，相对那一刻的依赖最新版本，不能已落后。
+oekit 基座与矩阵模块都在高频发版 ⇒ 地板是**跑步机**，落后一格就会判红。
+## 兼容性实测
+本工具在提交前跑完 `go build` / `go vet` / `go test -race -count=1 ./...`（全绿才提交）
+与 `go mod tidy -diff`（无漂移）⇒ 改动**只影响依赖版本**，零行为差异。
+只改 `go.mod` / `go.sum` ⇒ 不需要 CHANGELOG **条目**（版本段由发版的 `prewrite` 生成；本仓已有待发版段时，同 PR 会把它重刷到含本次提交——见 PR 正文「待发版段」一节）。
+无站点生成物（该仓不需要）
+
+- 杂务(deps)：依赖地板追到最新——github.com/oekit/pkg v0.84.0
+
+| 依赖 | 现地板 | 抬到 |
+|---|---|---|
+| `github.com/oekit/pkg` | `v0.83.0` | `v0.84.0` |
+## 为什么
+矩阵的**发版时刻地板时效**门禁（`verify_tag_floor --ref HEAD`）要求：各仓 HEAD
+（= 下次发版会发出去的内容）的依赖地板，相对那一刻的依赖最新版本，不能已落后。
+oekit 基座与矩阵模块都在高频发版 ⇒ 地板是**跑步机**，落后一格就会判红。
+## 兼容性实测
+本工具在提交前跑完 `go build` / `go vet` / `go test -race -count=1 ./...`（全绿才提交）
+与 `go mod tidy -diff`（无漂移）⇒ 改动**只影响依赖版本**，零行为差异。
+只改 `go.mod` / `go.sum` ⇒ 不需要 CHANGELOG **条目**（版本段由发版的 `prewrite` 生成；本仓已有待发版段时，同 PR 会把它重刷到含本次提交——见 PR 正文「待发版段」一节）。
+无站点生成物（该仓不需要）
+
+- 杂务(deps)：依赖地板追到最新——github.com/oekit/concurrency v0.51.0
+
+| 依赖 | 现地板 | 抬到 |
+|---|---|---|
+| `github.com/oekit/concurrency` | `v0.49.0` | `v0.51.0` |
+| `github.com/oekit/pkg` | `v0.79.0` | `v0.83.0` |
+## 为什么
+矩阵的**发版时刻地板时效**门禁（`verify_tag_floor --ref HEAD`）要求：各仓 HEAD
+（= 下次发版会发出去的内容）的依赖地板，相对那一刻的依赖最新版本，不能已落后。
+oekit 基座与矩阵模块都在高频发版 ⇒ 地板是**跑步机**，落后一格就会判红。
+## 兼容性实测
+本工具在提交前跑完 `go build` / `go vet` / `go test -race -count=1 ./...`（全绿才提交）
+与 `go mod tidy -diff`（无漂移）⇒ 改动**只影响依赖版本**，零行为差异。
+只改 `go.mod` / `go.sum` ⇒ 不需要 CHANGELOG **条目**（版本段由发版的 `prewrite` 生成；本仓已有待发版段时，同 PR 会把它重刷到含本次提交——见 PR 正文「待发版段」一节）。
+无站点生成物（该仓不需要）
+
+- 杂务(deps)：依赖地板追到最新——github.com/oekit/concurrency v0.51.0
+
+| 依赖 | 现地板 | 抬到 |
+|---|---|---|
+| `github.com/oekit/concurrency` | `v0.50.0` | `v0.51.0` |
+## 为什么
+矩阵的**发版时刻地板时效**门禁（`verify_tag_floor --ref HEAD`）要求：各仓 HEAD
+（= 下次发版会发出去的内容）的依赖地板，相对那一刻的依赖最新版本，不能已落后。
+oekit 基座与矩阵模块都在高频发版 ⇒ 地板是**跑步机**，落后一格就会判红。
+## 兼容性实测
+本工具在提交前跑完 `go build` / `go vet` / `go test -race -count=1 ./...`（全绿才提交）
+与 `go mod tidy -diff`（无漂移）⇒ 改动**只影响依赖版本**，零行为差异。
+只改 `go.mod` / `go.sum` ⇒ 不需要 CHANGELOG **条目**（版本段由发版的 `prewrite` 生成；本仓已有待发版段时，同 PR 会把它重刷到含本次提交——见 PR 正文「待发版段」一节）。
+无站点生成物（该仓不需要）
+
+- 杂务(deps)：依赖地板追到最新——github.com/oekit/pkg v0.45.0
+
+| 依赖 | 现地板 | 抬到 |
+|---|---|---|
+| `github.com/oekit/pkg` | `v0.44.0` | `v0.45.0` |
+## 为什么
+矩阵的**发版时刻地板时效**门禁（`verify_tag_floor --ref HEAD`）要求：各仓 HEAD
+（= 下次发版会发出去的内容）的依赖地板，相对那一刻的依赖最新版本，不能已落后。
+oekit 基座与矩阵模块都在高频发版 ⇒ 地板是**跑步机**，落后一格就会判红。
+## 兼容性实测
+本工具在提交前跑完 `go build` / `go vet` / `go test -race -count=1 ./...`（全绿才提交）
+与 `go mod tidy -diff`（无漂移）⇒ 改动**只影响依赖版本**，零行为差异。
+只改 `go.mod` / `go.sum` ⇒ 不需要 CHANGELOG 条目（版本段由下次发版的 `prewrite` 生成）。
+
+- 杂务(modernize)：sort.* → slices.*/min-max 内建——吃 Go 1.21+ 标准库，零行为变化
+- 杂务(deps)：依赖地板追到最新——github.com/oekit/concurrency v0.31.2
+
+| 依赖 | 现地板 | 抬到 |
+|---|---|---|
+| `github.com/oekit/concurrency` | `v0.31.1` | `v0.31.2` |
+## 为什么
+矩阵的**发版时刻地板时效**门禁（`verify_tag_floor --ref HEAD`）要求：各仓 HEAD
+（= 下次发版会发出去的内容）的依赖地板，相对那一刻的依赖最新版本，不能已落后。
+oekit 基座与矩阵模块都在高频发版 ⇒ 地板是**跑步机**，落后一格就会判红。
+## 兼容性实测
+本工具在提交前跑完 `go build` / `go vet` / `go test -race -count=1 ./...`（全绿才提交）
+与 `go mod tidy -diff`（无漂移）⇒ 改动**只影响依赖版本**，零行为差异。
+只改 `go.mod` / `go.sum` ⇒ 不需要 CHANGELOG 条目（版本段由下次发版的 `prewrite` 生成）。
+
+- 杂务(deps)：依赖地板追到最新——github.com/oekit/concurrency v0.31.0
+
+| 依赖 | 现地板 | 抬到 |
+|---|---|---|
+| `github.com/oekit/concurrency` | `v0.30.1` | `v0.31.0` |
+## 为什么
+矩阵的**发版时刻地板时效**门禁（`verify_tag_floor --ref HEAD`）要求：各仓 HEAD
+（= 下次发版会发出去的内容）的依赖地板，相对那一刻的依赖最新版本，不能已落后。
+oekit 基座与矩阵模块都在高频发版 ⇒ 地板是**跑步机**，落后一格就会判红。
+## 兼容性实测
+本工具在提交前跑完 `go build` / `go vet` / `go test -race -count=1 ./...`（全绿才提交）
+与 `go mod tidy -diff`（无漂移）⇒ 改动**只影响依赖版本**，零行为差异。
+只改 `go.mod` / `go.sum` ⇒ 不需要 CHANGELOG 条目（版本段由下次发版的 `prewrite` 生成）。
+
+- 杂务(deps)：依赖地板追到最新——github.com/oekit/pkg v0.38.0
+
+pkg v0.38.0（minor 新增，无 API 变更）落地，发版时刻地板时效门禁要求追平。
+兼容性实测：go build / go vet / go test -race -count=1 ./... 全绿，go mod tidy -diff 无漂移。
+
+- 杂务(deps)：依赖地板追到最新——pkg v0.37.6 / concurrency v0.29.0 / logx v0.8.11（按本仓依赖取齐）
+
+发版时刻地板时效门禁要求追平。concurrency v0.29.0 为纯新增（四原语 feat），无 API 变更。
+兼容性实测：go build / go vet / go test -race -count=1 ./... 全绿，go mod tidy -diff 无漂移。
+
+- 杂务(deps)：依赖地板追到最新——github.com/oekit/concurrency v0.28.4
+
+| 依赖 | 现地板 | 抬到 |
+|---|---|---|
+| `github.com/oekit/concurrency` | `v0.28.3` | `v0.28.4` |
+| `github.com/oekit/pkg` | `v0.37.3` | `v0.37.4` |
+## 为什么
+矩阵的**发版时刻地板时效**门禁（`verify_tag_floor --ref HEAD`）要求：各仓 HEAD
+（= 下次发版会发出去的内容）的依赖地板，相对那一刻的依赖最新版本，不能已落后。
+oekit 基座与矩阵模块都在高频发版 ⇒ 地板是**跑步机**，落后一格就会判红。
+## 兼容性实测
+本工具在提交前跑完 `go build` / `go vet` / `go test -race -count=1 ./...`（全绿才提交）
+与 `go mod tidy -diff`（无漂移）⇒ 改动**只影响依赖版本**，零行为差异。
+只改 `go.mod` / `go.sum` ⇒ 不需要 CHANGELOG 条目（版本段由下次发版的 `prewrite` 生成）。
+
+- 杂务(deps)：依赖地板追到最新——github.com/oekit/concurrency v0.28.3
+
+oekit/concurrency v0.28.3（审计二轮 bugfix：supervisor 锁内回调死锁/滑窗预占记账/
+poll 退避归零/budget 存档拷贝等）落地，地板同步追平（matrix-tools#188 发版链）。
+兼容性实测：go build / go vet / go test -race -count=1 ./... 全绿，go mod tidy -diff 无漂移。
+
+- 杂务(build)：补统一 Makefile——本地 ci 门禁与共享 CI 同口径（agentkit#138）
+- 杂务(deps)：依赖地板追到最新——github.com/oekit/pkg v0.36.0
+
+| 依赖 | 现地板 | 抬到 |
+|---|---|---|
+| `github.com/oekit/pkg` | `v0.35.2` | `v0.36.0` |
+## 为什么
+矩阵的**发版时刻地板时效**门禁（`verify_tag_floor --ref HEAD`）要求：各仓 HEAD
+（= 下次发版会发出去的内容）的依赖地板，相对那一刻的依赖最新版本，不能已落后。
+oekit 基座与矩阵模块都在高频发版 ⇒ 地板是**跑步机**，落后一格就会判红。
+## 兼容性实测
+本工具在提交前跑完 `go build` / `go vet` / `go test -race -count=1 ./...`（全绿才提交）
+与 `go mod tidy -diff`（无漂移）⇒ 改动**只影响依赖版本**，零行为差异。
+只改 `go.mod` / `go.sum` ⇒ 不需要 CHANGELOG 条目（版本段由下次发版的 `prewrite` 生成）。
+
+
+- CI：go-version 1.24 → 1.26——go 指令已被 oekit/pkg v0.45.0 顶至 1.26.0，薄调用层同步（matrix-tools#210）
+
+- 格式：gofmt 修 import 顺序（hookx/hookx.go——本仓既有未格式化，与地板变更无关）
+
 ## [v0.15.0] — 2026-12-13
 
 ### 新增(delta)：新增 (kind,iteration) 键控增量节流 + 跨分片标签分流（收编 goagent-kernel#660，runtime#170）
