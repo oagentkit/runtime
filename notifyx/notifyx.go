@@ -75,6 +75,10 @@ type Sink interface {
 // DefaultHTTPTimeout HTTPSink 单次请求缺省超时。
 const DefaultHTTPTimeout = 10 * time.Second
 
+// drainLimit 2xx 响应体排空上限（64 KiB，同 pkg/httpjson.drainLimit 语义）：
+// 排不干净就随 Close 关连接，不为连接复用吞无穷流（runtime#187）。
+const drainLimit = 64 << 10
+
 // HTTPSink webhook 通知出口：POST JSON 到固定 URL。
 type HTTPSink struct {
 	// URL 通知端点。
@@ -127,7 +131,9 @@ func (s *HTTPSink) Notify(ctx context.Context, p Payload) error {
 	}
 	defer func() { _ = resp.Body.Close() }()
 	if resp.StatusCode >= 200 && resp.StatusCode < 300 {
-		_, _ = io.Copy(io.Discard, resp.Body)
+		// 限长排空（64 KiB）：排不干净就随 Close 关连接，不为连接复用吞
+		// 无穷流把投递协程挂死（runtime#187）。
+		_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, drainLimit))
 		return nil
 	}
 	snippet, _ := io.ReadAll(io.LimitReader(resp.Body, 256))

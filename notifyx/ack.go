@@ -37,6 +37,10 @@ type AckEndpoint func(ctx context.Context, sessionID string) (*Ack, error)
 // DefaultAckFetchTimeout HTTPAckEndpoint 单次拉取超时。
 const DefaultAckFetchTimeout = 10 * time.Second
 
+// maxAckBody ack 响应体读取上限（64 KiB）：成功路径与错误路径 256 字节
+// 探针同属防爆纪律，超过上限按拉取失败返回明确错误（runtime#187）。
+const maxAckBody = 64 << 10
+
 // HTTPAckEndpoint 轮询端点的 HTTP 形态：GET {baseURL}?session_id=...，
 // 响应体兼容两种形态——顶层 JSON null、或 {"ack": null|{...}}（octopus
 // 的 ack != null 取回结果 / ack = null 继续等）。4xx/5xx 返回错误。
@@ -62,18 +66,25 @@ func HTTPAckEndpoint(baseURL string) AckEndpoint {
 		}
 		defer func() { _ = resp.Body.Close() }()
 		if resp.StatusCode == http.StatusUnauthorized || resp.StatusCode == http.StatusForbidden {
-			_, _ = io.Copy(io.Discard, resp.Body)
+			_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, drainLimit))
 			return nil, errAckUnauthorized
 		}
 		if resp.StatusCode < 200 || resp.StatusCode >= 300 {
 			snippet, _ := io.ReadAll(io.LimitReader(resp.Body, 256))
 			return nil, fmt.Errorf("notifyx: ack 端点返回 %s，body 尾部: %.256s", resp.Status, snippet)
 		}
+		body, err := io.ReadAll(io.LimitReader(resp.Body, maxAckBody+1))
+		if err != nil {
+			return nil, fmt.Errorf("notifyx: ack 响应读取失败: %w", err)
+		}
+		if len(body) > maxAckBody {
+			return nil, fmt.Errorf("notifyx: ack 响应体超过 %d 字节上限", maxAckBody)
+		}
 		// 先收成 RawMessage，按「顶层 null / 含 ack 键的对象 / 其余」三态分支：
 		// 直接解码进 struct 无法区分「无 ack 键」与「ack: null」，裸 Ack 会
 		// 静默落进 nil ack（runtime#127）。
 		var raw json.RawMessage
-		if err := json.NewDecoder(resp.Body).Decode(&raw); err != nil {
+		if err := json.NewDecoder(bytes.NewReader(body)).Decode(&raw); err != nil {
 			return nil, fmt.Errorf("notifyx: ack 响应非 JSON: %w", err)
 		}
 		raw = bytes.TrimSpace(raw)
