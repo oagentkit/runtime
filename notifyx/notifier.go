@@ -3,6 +3,7 @@ package notifyx
 import (
 	"context"
 	"errors"
+	"reflect"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -110,6 +111,9 @@ func WithOnDrop(f func(p Payload, err error)) NotifierOption {
 // NewNotifier 构造外发器。首次 Emit 惰性启动投递 goroutine（GoSafe，panic
 // 被 recover——通知面故障不炸业务）。
 func NewNotifier(sink Sink, opts ...NotifierOption) *Notifier {
+	if isNilSink(sink) {
+		panic("notifyx: NewNotifier sink 不能为 nil 或 typed-nil——投递时在 Sink.Notify 上解引用 panic（构造期拦截，与 pacer.WithClock/queue.New 同款纪律）")
+	}
 	n := &Notifier{
 		sink:        sink,
 		queue:       make(chan Payload, 256),
@@ -128,6 +132,21 @@ func NewNotifier(sink Sink, opts ...NotifierOption) *Notifier {
 		n.queue = make(chan Payload, n.queueSize)
 	}
 	return n
+}
+
+// isNilSink 报告通知出口是否为 nil 或 typed-nil（接口非 nil、持有 nil 指针）。
+// 只判 sink == nil 会放行 typed-nil（含 nil SinkFunc），投递 goroutine 在
+// Sink.Notify 上 nil 解引用 panic；构造期一律拦截。
+func isNilSink(s Sink) bool {
+	if s == nil {
+		return true
+	}
+	rv := reflect.ValueOf(s)
+	switch rv.Kind() {
+	case reflect.Pointer, reflect.Map, reflect.Slice, reflect.Interface, reflect.Func:
+		return rv.IsNil()
+	}
+	return false
 }
 
 // stamp 零值 Timestamp 补 now（UTC）：Payload.Timestamp 的契约是「Emit 时零值
