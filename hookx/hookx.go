@@ -306,11 +306,25 @@ func runHook(ctx context.Context, h Hook, payload Input) (*Output, error) {
 	if err := json.Unmarshal([]byte(raw), &out); err != nil {
 		return nil, fmt.Errorf("hookx: stdout 非 JSON: %v（%s）", err, stringx.TruncEllipsis(raw, maxErrPayloadRunes))
 	}
-	if out.HookSpecificOutput != nil && out.HookSpecificOutput.HookEventName != payload.Event {
+	if wrongHookEventName(&out, payload.Event) {
 		return nil, fmt.Errorf("hookx: hook 返回了错误的事件名 %q（期望 %q）",
 			out.HookSpecificOutput.HookEventName, payload.Event)
 	}
 	return &out, nil
+}
+
+// wrongHookEventName 报告 hookSpecificOutput 是否带着与本事件**不符**的事件名
+// （runtime#194）。门径三分支：hookSpecificOutput 缺失 → 放行；hookEventName
+// 缺失（零值）→ 放行（协议里 hookEventName 是必填，缺名属 hook 侧笔误，但失败
+// 方向不得是「丢弃整条输出」——顶层契约内的 decision:block / continue:false
+// 照常采纳）；非空且不等于本事件 → 拒。成功路径与 salvage 路径共用本判定
+// （单源，防两条路径漂移）。
+func wrongHookEventName(out *Output, event Event) bool {
+	if out == nil || out.HookSpecificOutput == nil {
+		return false
+	}
+	name := out.HookSpecificOutput.HookEventName
+	return name != "" && name != event
 }
 
 // salvageOutput 从失败执行的 stdout 尾流里抢救决策（runtime#69）。
@@ -321,7 +335,8 @@ func runHook(ctx context.Context, h Hook, payload Input) (*Output, error) {
 //     continue:false。契约外的取值不猜语义（hookx#29）——救不回就维持原
 //     失败语义（FailClosedEvents 该兜底的照旧兜底）；continue:true / 无决策
 //     =「无意见」，没有抢救价值；
-//   - hookSpecificOutput 带事件名时必须与本事件相符（成功路径同一道门）。
+//   - hookSpecificOutput **带事件名时**必须与本事件相符（成功路径同一道门）；
+//     缺事件名不视为不符（runtime#194，同 wrongHookEventName 三分支口径）。
 //
 // 返回 nil = 没有可抢救的决策，调用方维持纯失败语义。
 func salvageOutput(raw string, event Event) *Output {
@@ -338,7 +353,7 @@ func salvageOutput(raw string, event Event) *Output {
 	if !hasDecision && !hasBlockSignal {
 		return nil
 	}
-	if out.HookSpecificOutput != nil && out.HookSpecificOutput.HookEventName != event {
+	if wrongHookEventName(&out, event) {
 		return nil
 	}
 	return &out
